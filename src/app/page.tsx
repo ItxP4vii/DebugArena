@@ -355,7 +355,7 @@ export default function StudentPortalPage() {
     return () => clearInterval(id);
   }, [isLoggedIn, eventStatus, fetchLeaderboard]);
 
-  // 5-second heartbeat while logged in (server enforces 20s timeout lazily)
+  // 5-second heartbeat while logged in (inactive after 2 mins, no auto-DQ)
   useEffect(() => {
     if (!isLoggedIn) return;
 
@@ -953,7 +953,6 @@ export default function StudentPortalPage() {
                 No tab/window switching, fullscreen exit, copy/paste,
                 right-click, or DevTools.
               </li>
-              <li>20s+ disconnect also disqualifies you.</li>
             </ul>
           </div>
 

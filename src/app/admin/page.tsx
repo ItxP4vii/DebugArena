@@ -568,7 +568,7 @@ export default function AdminPage() {
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
-              Auto-refreshes every 5s • Lazy 20s heartbeat check active
+              Auto-refreshes every 5s • Inactive threshold: 2 mins (no auto-DQ)
             </p>
           </div>
 
@@ -976,7 +976,9 @@ export default function AdminPage() {
                           const isOnline =
                             s.status === "active" &&
                             s.has_active_session &&
-                            hbAgeSec <= 20;
+                            hbAgeSec <= 120;
+                          const isInactive =
+                            s.status === "active" && hbAgeSec > 120;
 
                           return (
                             <tr key={s.id} className="hover:bg-sky-50/60">
@@ -1062,12 +1064,16 @@ export default function AdminPage() {
                                     className={`h-2 w-2 rounded-full ${
                                       isOnline
                                         ? "bg-blue-600"
-                                        : s.status === "disqualified"
-                                          ? "bg-rose-400"
-                                          : "bg-slate-300"
+                                        : isInactive
+                                          ? "bg-amber-400"
+                                          : s.status === "disqualified"
+                                            ? "bg-rose-400"
+                                            : "bg-slate-300"
                                     }`}
                                   />
-                                  {formatAgo(s.last_heartbeat)}
+                                  {isInactive
+                                    ? `Inactive (${formatAgo(s.last_heartbeat)})`
+                                    : formatAgo(s.last_heartbeat)}
                                 </span>
                               </td>
                               <td className="px-4 py-3">

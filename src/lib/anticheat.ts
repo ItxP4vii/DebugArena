@@ -2,12 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventState, StudentRecord, ViolationType } from "./types";
 
 /**
- * Heartbeat timeout threshold (seconds).
- * Clients send a heartbeat every 5s. Because Vercel Serverless Functions have
- * no background cron jobs on the free Hobby plan, we enforce missed heartbeats
- * LAZILY whenever any student, leaderboard, or admin API endpoint is hit.
+ * Heartbeat inactivity threshold (seconds) = 2 minutes (120s).
+ * Students without a heartbeat for > 120s are shown as "Inactive" in the
+ * admin panel, but are NOT automatically disqualified.
  */
-export const HEARTBEAT_TIMEOUT_SECONDS = 20;
+export const HEARTBEAT_TIMEOUT_SECONDS = 120;
 
 /**
  * Maximum warnings allowed before automatic disqualification:
@@ -17,7 +16,6 @@ export const HEARTBEAT_TIMEOUT_SECONDS = 20;
 export const MAX_WARNINGS_BEFORE_DQ = 5;
 
 const IMMEDIATE_DQ_TYPES: ReadonlySet<ViolationType> = new Set<ViolationType>([
-  "heartbeat_timeout",
   "admin_manual",
 ]);
 
@@ -40,68 +38,23 @@ export async function getEventState(
 }
 
 /**
- * LAZY HEARTBEAT TIMEOUT ENFORCEMENT
- *
- * Called on every API request (heartbeat, student state, answer submission,
- * leaderboard poll, admin dashboard poll, CSV export).
- *
- * How it works:
- * 1. Only runs while event_state.status === 'running' (students in the
- *    waiting lobby or during a pause are NOT timed out).
- * 2. Finds all 'active' students whose last_heartbeat is older than 20 seconds.
- * 3. Atomically updates those students to status = 'disqualified' in Postgres
- *    (filtering with .eq('status', 'active') prevents duplicate violation logs
- *    if two concurrent requests run at the exact same millisecond).
- * 4. Inserts a violation audit record for each newly disqualified student.
+ * Inactive students are NOT automatically disqualified.
+ * Kept as a no-op hook across API routes; inactivity (> 120s / 2 mins) is
+ * surfaced as an "Inactive" indicator in the Admin dashboard instead.
  */
 export async function enforceHeartbeatTimeouts(
-  supabase: SupabaseClient,
-  eventState: EventState
+  _supabase: SupabaseClient,
+  _eventState: EventState
 ): Promise<number> {
-  if (eventState.status !== "running") {
-    return 0;
-  }
-
-  const now = new Date();
-  const cutoffIso = new Date(
-    now.getTime() - HEARTBEAT_TIMEOUT_SECONDS * 1000
-  ).toISOString();
-  const reason = `Connection lost or browser closed (no heartbeat for ${HEARTBEAT_TIMEOUT_SECONDS}s)`;
-
-  // Atomically flip active stale students -> disqualified and return affected rows
-  const { data: timedOutStudents, error } = await supabase
-    .from("students")
-    .update({
-      status: "disqualified",
-      disqualification_reason: reason,
-      disqualified_at: now.toISOString(),
-      updated_at: now.toISOString(),
-    })
-    .eq("status", "active")
-    .lt("last_heartbeat", cutoffIso)
-    .select("id, roll_number");
-
-  if (error || !timedOutStudents || timedOutStudents.length === 0) {
-    return 0;
-  }
-
-  const violationRows = timedOutStudents.map((s) => ({
-    student_id: s.id,
-    roll_number: s.roll_number,
-    violation_type: "heartbeat_timeout",
-    reason,
-    action_taken: "disqualified",
-  }));
-
-  await supabase.from("violations").insert(violationRows);
-  return timedOutStudents.length;
+  void _supabase;
+  void _eventState;
+  return 0;
 }
 
 /**
  * Records an anti-cheat violation for a student and applies the 5-warning policy:
  *
  * - Immediate DQ triggers:
- *   - heartbeat_timeout (offline / browser closed for 20s)
  *   - admin_manual (manual organizer disqualification)
  *
  * - Five-warning escalation (only enforced while event is 'running'):
